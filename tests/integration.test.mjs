@@ -99,6 +99,16 @@ test('migrasi, GIS, riwayat selesai, pagination, iklim dan impor Excel aman', {t
   assert.equal((await fetch(base+excelRange+'&divisi=Pisang&reportId=abc',{headers:{cookie}})).status,400);
   assert.equal((await fetch(base+excelRange+'&divisi=Padi&reportId='+groupedId,{headers:{cookie}})).status,404);
   assert.equal((await fetch(base+excelRange+'&divisi=Pisang')).status,401);
+  const history=await fetch(base+excelRange+'&divisi=Pisang&all=1',{headers:{cookie}});
+  assert.equal(history.status,200);
+  assert.match(history.headers.get('content-disposition'),/detail-daily-pisang-semua-tanggal\.xlsx/);
+  const historyBook=new ExcelJS.Workbook();
+  await historyBook.xlsx.load(Buffer.from(await history.arrayBuffer()));
+  const historyRows=historyBook.worksheets[0].getRows(5,historyBook.worksheets[0].rowCount-4);
+  assert.ok(historyRows.every(row=>row.getCell(2).value==='Pisang'));
+  assert.ok(historyRows.some(row=>row.getCell(1).value.toISOString().slice(0,10)!=='2002-01-08'));
+  assert.equal((await fetch(base+excelRange+'&all=1',{headers:{cookie}})).status,400);
+  assert.equal((await fetch(base+excelRange+'&divisi=Pisang&all=1&reportId='+groupedId,{headers:{cookie}})).status,400);
   r=await request('/api/daily','POST',{...groupReport,id:groupedId,updated_at:'2000-01-01T00:00:00.000Z',items:[{...groupReport.items[0],realisasi:999}]});assert.equal(r.status,409);
   r=await request('/api/daily','POST',groupReport);assert.equal(r.status,409,'a new form cannot implicitly replace an existing report');
   // Routine work chosen by the foreman may be planned without a target; the report still records its result.
@@ -169,6 +179,7 @@ test('migrasi, GIS, riwayat selesai, pagination, iklim dan impor Excel aman', {t
   response=await fetch(base+'/api/reports/daily.pdf?from=2026-10-01&to=2026-10-24&divisi=Padi',{headers:{cookie}});assert.equal(response.status,403);
   response=await fetch(base+'/api/reports/daily.pdf?from=2026-10-01&to=2026-10-24&divisi=Pisang',{headers:{cookie}});assert.equal(response.status,200);
   assert.equal((await fetch(base+excelRange+'&divisi=Padi',{headers:{cookie}})).status,403);
+  assert.equal((await fetch(base+excelRange+'&divisi=Padi&all=1',{headers:{cookie}})).status,403);
   assert.equal((await fetch(base+excelRange+'&divisi=Pisang',{headers:{cookie}})).status,200);
   r=await request('/api/overview');assert.equal(r.status,200,'foremen can read the same aggregate summary as public visitors');
   r=await request('/api/daily/transfer','POST',{reports:[transferReport]});assert.equal(r.status,403);

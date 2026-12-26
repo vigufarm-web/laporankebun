@@ -80,16 +80,31 @@ export function reportActions(container,A,options,excelDivisions=[]) {
   const download=container.querySelector('[data-pdf]');download.href=url;download.download=`laporan-${kind}.pdf`;
   if(kind==='daily'){
     const divisions=excelDivisions.filter(divisi=>!options.divisi||divisi===options.divisi);
-    const exports=divisions.map(divisi=>{
-      const query=new URLSearchParams(params);
-      query.set('divisi',divisi);
+    const links=divisions.map(divisi=>{
       const link=document.createElement('a');
       link.className='btn';
-      link.href=`/api/reports/daily.xlsx?${query}`;
       link.textContent=`Unduh Excel ${divisi}`;
-      return link;
+      return {divisi,link};
     });
-    download.after(...exports);
+    const setExcelPeriod=allDates=>{
+      for(const {divisi,link} of links){
+        const query=allDates?new URLSearchParams({all:'1'}):new URLSearchParams(params);
+        query.set('divisi',divisi);
+        link.href=`/api/reports/daily.xlsx?${query}`;
+      }
+    };
+    setExcelPeriod(false);
+    const controls=links.map(({link})=>link);
+    if(links.length&&!options.reportId){
+      const period=document.createElement('select');
+      period.className='btn';
+      period.setAttribute('aria-label','Periode unduhan Excel');
+      period.add(new Option('Excel periode dipilih','period'));
+      period.add(new Option('Excel semua tanggal','all'));
+      period.onchange=()=>setExcelPeriod(period.value==='all');
+      controls.unshift(period);
+    }
+    download.after(...controls);
   }
   const button=container.querySelector('[data-share]'),status=container.querySelector('[data-share-status]');
   button.onclick=async()=>{

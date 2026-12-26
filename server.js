@@ -795,11 +795,13 @@ async function api(req, res, url) {
   if(parts[1]==='reports' && m==='GET') {
     if(!user)return send(res,401,{error:'Silakan login untuk mengunduh laporan.'});
     const dailyExcel=parts[2]==='daily.xlsx';
+    const allDates=dailyExcel&&url.searchParams.get('all')==='1';
     const today=new Date(Date.now()+7*3600e3).toISOString().slice(0,10),divisi=url.searchParams.get('divisi'),reportId=Number(url.searchParams.get('reportId'))||null;let from=url.searchParams.get('from')||today,to=url.searchParams.get('to')||from;
-    if(!/^\d{4}-\d{2}-\d{2}$/.test(from)||!/^\d{4}-\d{2}-\d{2}$/.test(to)||from>to)return send(res,400,{error:'Periksa periode laporan.'});
+    if(!allDates&&(!/^\d{4}-\d{2}-\d{2}$/.test(from)||!/^\d{4}-\d{2}-\d{2}$/.test(to)||from>to))return send(res,400,{error:'Periksa periode laporan.'});
     if(dailyExcel){
       if(!divisi)return send(res,400,{error:'Pilih satu divisi untuk mengunduh detail Excel.'});
       if(url.searchParams.has('reportId')&&(!Number.isSafeInteger(reportId)||reportId<1))return send(res,400,{error:'Nomor laporan tidak valid.'});
+      if(allDates&&reportId)return send(res,400,{error:'Pilih satu laporan atau semua tanggal.'});
     }
     const owner=!dailyExcel&&(['owner.pdf','owner-summary'].includes(parts[2])||url.searchParams.get('owner')==='true');if(owner){try{({from,to}=reportWeek(url.searchParams.get('week')||to));}catch{return send(res,400,{error:'Tanggal minggu tidak valid.'});}}
     if(!isAdmin(user)&&!dailyOnly(user))return send(res,403,{error:'Rincian laporan khusus admin atau mandor sesuai divisinya.'});
@@ -807,7 +809,7 @@ async function api(req, res, url) {
     if(owner&&!canOwner)return send(res,403,{error:'Laporan gabungan khusus owner/management.'});
     const allowed=dailyOnly(user)?dailyDivisions(user):DAILY_DIVISI;
     if(divisi&&!allowed.includes(divisi))return send(res,403,{error:'Laporan bukan divisi Anda.'});
-    const args=[from,to],where=['tanggal BETWEEN ? AND ?'];
+    const args=allDates?[]:[from,to],where=allDates?[]:['tanggal BETWEEN ? AND ?'];
     if(divisi){where.push('divisi=?');args.push(divisi);}else{where.push('divisi IN ('+allowed.map(()=>'?').join(',')+')');args.push(...allowed);}
     if(reportId){where.push('id=?');args.push(reportId);}
     if(url.searchParams.get('cycle')){where.push('siklus=?');args.push(url.searchParams.get('cycle'));}
@@ -815,8 +817,9 @@ async function api(req, res, url) {
     if(dailyExcel){
       if(reportId&&!reports.length)return send(res,404,{error:'Laporan tidak ditemukan untuk divisi dan tanggal tersebut.'});
       const {dailyDetailWorkbook}=await import('./lib/daily-excel.js');
-      const fileName=`detail-daily-${divisi.toLowerCase()}-${from}${from===to?'':'-sd-'+to}.xlsx`;
-      return send(res,200,await dailyDetailWorkbook({reports,divisi,from,to}),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',{'Content-Disposition':`attachment; filename="${fileName}"`});
+      const period=allDates?'semua-tanggal':from===to?from:`${from}-sd-${to}`;
+      const fileName=`detail-daily-${divisi.toLowerCase()}-${period}.xlsx`;
+      return send(res,200,await dailyDetailWorkbook({reports,divisi,from,to,allDates}),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',{'Content-Disposition':`attachment; filename="${fileName}"`});
     }
     if(owner){
       const {buildReportPDF,ownerSections}=await import('./lib/reports-pdf.js'),{ownerWeeklyWork,ownerWeeklyNotes,selectOwnerPhotos,selectOwnerPdfPhotos}=await import('./lib/owner-weekly.js');
