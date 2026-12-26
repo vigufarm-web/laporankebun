@@ -794,9 +794,14 @@ async function api(req, res, url) {
   }
   if(parts[1]==='reports' && m==='GET') {
     if(!user)return send(res,401,{error:'Silakan login untuk mengunduh laporan.'});
+    const dailyExcel=parts[2]==='daily.xlsx';
     const today=new Date(Date.now()+7*3600e3).toISOString().slice(0,10),divisi=url.searchParams.get('divisi'),reportId=Number(url.searchParams.get('reportId'))||null;let from=url.searchParams.get('from')||today,to=url.searchParams.get('to')||from;
     if(!/^\d{4}-\d{2}-\d{2}$/.test(from)||!/^\d{4}-\d{2}-\d{2}$/.test(to)||from>to)return send(res,400,{error:'Periksa periode laporan.'});
-    const owner=['owner.pdf','owner-summary'].includes(parts[2])||url.searchParams.get('owner')==='true';if(owner){try{({from,to}=reportWeek(url.searchParams.get('week')||to));}catch{return send(res,400,{error:'Tanggal minggu tidak valid.'});}}
+    if(dailyExcel){
+      if(!divisi)return send(res,400,{error:'Pilih satu divisi untuk mengunduh detail Excel.'});
+      if(url.searchParams.has('reportId')&&(!Number.isSafeInteger(reportId)||reportId<1))return send(res,400,{error:'Nomor laporan tidak valid.'});
+    }
+    const owner=!dailyExcel&&(['owner.pdf','owner-summary'].includes(parts[2])||url.searchParams.get('owner')==='true');if(owner){try{({from,to}=reportWeek(url.searchParams.get('week')||to));}catch{return send(res,400,{error:'Tanggal minggu tidak valid.'});}}
     if(!isAdmin(user)&&!dailyOnly(user))return send(res,403,{error:'Rincian laporan khusus admin atau mandor sesuai divisinya.'});
     const canOwner=isAdmin(user);
     if(owner&&!canOwner)return send(res,403,{error:'Laporan gabungan khusus owner/management.'});
@@ -807,6 +812,12 @@ async function api(req, res, url) {
     if(reportId){where.push('id=?');args.push(reportId);}
     if(url.searchParams.get('cycle')){where.push('siklus=?');args.push(url.searchParams.get('cycle'));}
     const reports=db.prepare('SELECT * FROM daily_report WHERE '+where.join(' AND ')+' ORDER BY tanggal,divisi,id').all(...args).map(dailyPayload).filter(r=>!owner||r.items.some(x=>x.realisasi!=null||x.hk_realisasi!=null||x.keterangan)||r.kendala||r.tindak_lanjut||r.photos.some(p=>!p.deleted_at));
+    if(dailyExcel){
+      if(reportId&&!reports.length)return send(res,404,{error:'Laporan tidak ditemukan untuk divisi dan tanggal tersebut.'});
+      const {dailyDetailWorkbook}=await import('./lib/daily-excel.js');
+      const fileName=`detail-daily-${divisi.toLowerCase()}-${from}${from===to?'':'-sd-'+to}.xlsx`;
+      return send(res,200,await dailyDetailWorkbook({reports,divisi,from,to}),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',{'Content-Disposition':`attachment; filename="${fileName}"`});
+    }
     if(owner){
       const {buildReportPDF,ownerSections}=await import('./lib/reports-pdf.js'),{ownerWeeklyWork,ownerWeeklyNotes,selectOwnerPhotos,selectOwnerPdfPhotos}=await import('./lib/owner-weekly.js');
       const through=to<today?to:today,completed=reports.filter(r=>r.status==='Selesai'&&r.tanggal<=through),summary=reads.overview({from,to:through,today,blocks:verifiedOverviewBlocks()}),work=ownerWeeklyWork({db,from,to:through,reports:completed,landTargets:dailyLandTargets(from),locations:ownedDailyLocations()}),notes=ownerWeeklyNotes(completed),samples=selectOwnerPhotos(completed),sections=ownerSections({db,from,to:through,climate:summary.climate,work});
@@ -1646,6 +1657,7 @@ function readScope(req,url){
   if(p==='/api/daily/hk-summary')return [...authTables,'daily_report','daily_item'];
   if(p==='/api/daily/public')return [...authTables,...land,'daily_report','daily_item','daily_photo','daily_week_plan','daily_week_item','_land_week_plan_snapshots'];
   if(p==='/api/daily')return [...authTables,...land,'daily_report','daily_item','daily_photo','daily_week_plan','daily_week_item','_land_week_plan_snapshots'];
+  if(p==='/api/reports/daily.xlsx')return [...authTables,...land,'_blocks','gis_layer','daily_report','daily_item','daily_photo','daily_week_plan','daily_week_item','_land_week_plan_snapshots'];
   if(p==='/api/daily/plans')return [...authTables,'daily_week_plan','daily_week_item','_land_week_plan_snapshots'];
   if(p.startsWith('/api/gis/layers'))return [...authTables,'gis_layer'];
   if(p==='/api/daily/locations')return [...authTables,'_blocks','gis_layer'];

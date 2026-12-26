@@ -70,7 +70,7 @@ export function planShare(container,A,divisions){
   $$('[data-plan-date],[data-plan-div]').forEach(el=>el.onchange=clear);
 }
 function unduh(files){for(const f of files){const u=URL.createObjectURL(f),a=document.createElement('a');a.href=u;a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1500);}}
-export function reportActions(container,A,options) {
+export function reportActions(container,A,options,excelDivisions=[]) {
   if(options.owner)options={...options,...reportWeek(options.to||options.from||new Date(Date.now()+7*3600e3).toISOString().slice(0,10))};
   let file=null,shareText='',preparing=false;
   const params=new URLSearchParams(Object.fromEntries(Object.entries(options).filter(([,v])=>v!=null&&v!==''))),kind=options.owner?'owner':'daily';
@@ -78,6 +78,19 @@ export function reportActions(container,A,options) {
   container.innerHTML='<a class="btn" data-pdf>↓ Unduh PDF</a><button class="btn" data-share>Bagikan ke WhatsApp</button>'+(kind==='daily'?'<button class="btn primary" data-img>Bagikan gambar ke WhatsApp</button>':'')+'<small data-share-status role="status"></small>'+(kind==='daily'?'<div class="dr-img-preview" data-img-preview hidden></div>':'');
   if(kind==='daily')imageShare(container,A,options);
   const download=container.querySelector('[data-pdf]');download.href=url;download.download=`laporan-${kind}.pdf`;
+  if(kind==='daily'){
+    const divisions=excelDivisions.filter(divisi=>!options.divisi||divisi===options.divisi);
+    const exports=divisions.map(divisi=>{
+      const query=new URLSearchParams(params);
+      query.set('divisi',divisi);
+      const link=document.createElement('a');
+      link.className='btn';
+      link.href=`/api/reports/daily.xlsx?${query}`;
+      link.textContent=`Unduh Excel ${divisi}`;
+      return link;
+    });
+    download.after(...exports);
+  }
   const button=container.querySelector('[data-share]'),status=container.querySelector('[data-share-status]');
   button.onclick=async()=>{
     if(preparing)return;

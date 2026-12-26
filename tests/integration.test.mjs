@@ -82,6 +82,23 @@ test('migrasi, GIS, riwayat selesai, pagination, iklim dan impor Excel aman', {t
   r=await request('/api/daily','POST',groupReport);assert.equal(r.status,200,JSON.stringify(r.body));assert.equal(r.body.tanggal,'2002-01-08');assert.deepEqual(r.body.items.map(i=>i.hk_realisasi),[.5,1.5]);assert.equal(JSON.parse(r.body.hk_kegiatan_rencana)[0].hk,3);
   const groupedId=r.body.id,firstGroupVersion=r.body.updated_at;
   r=await request('/api/daily','POST',{...groupReport,id:groupedId,updated_at:firstGroupVersion});assert.equal(r.status,200);assert.equal(r.body.id,groupedId);const currentGroup=r.body;
+  const excelRange='/api/reports/daily.xlsx?from=2002-01-08&to=2002-01-08';
+  const excelReport=await fetch(base+excelRange+'&divisi=Pisang&reportId='+groupedId,{headers:{cookie}});
+  assert.equal(excelReport.status,200);
+  assert.match(excelReport.headers.get('content-disposition'),/detail-daily-pisang-2002-01-08\.xlsx/);
+  const dailyBook=new ExcelJS.Workbook();
+  await dailyBook.xlsx.load(Buffer.from(await excelReport.arrayBuffer()));
+  assert.deepEqual(dailyBook.worksheets.map(sheet=>sheet.name),['Detail Kegiatan']);
+  const dailySheet=dailyBook.worksheets[0];
+  assert.equal(dailySheet.rowCount,6);
+  assert.equal(dailySheet.getCell('A5').value.toISOString().slice(0,10),'2002-01-08');
+  assert.deepEqual([5,6].map(row=>['B','E','H','K'].map(col=>dailySheet.getCell(col+row).value)),[
+    ['Pisang','Bud injection',20,.5],['Pisang','Bud injection',60,1.5]
+  ]);
+  assert.equal((await fetch(base+excelRange,{headers:{cookie}})).status,400);
+  assert.equal((await fetch(base+excelRange+'&divisi=Pisang&reportId=abc',{headers:{cookie}})).status,400);
+  assert.equal((await fetch(base+excelRange+'&divisi=Padi&reportId='+groupedId,{headers:{cookie}})).status,404);
+  assert.equal((await fetch(base+excelRange+'&divisi=Pisang')).status,401);
   r=await request('/api/daily','POST',{...groupReport,id:groupedId,updated_at:'2000-01-01T00:00:00.000Z',items:[{...groupReport.items[0],realisasi:999}]});assert.equal(r.status,409);
   r=await request('/api/daily','POST',groupReport);assert.equal(r.status,409,'a new form cannot implicitly replace an existing report');
   // Routine work chosen by the foreman may be planned without a target; the report still records its result.
@@ -151,6 +168,8 @@ test('migrasi, GIS, riwayat selesai, pagination, iklim dan impor Excel aman', {t
   let response=await fetch(base+'/api/reports/owner.pdf?from=2026-10-01&to=2026-10-24',{headers:{cookie}});assert.equal(response.status,403);assert.equal((await request('/api/reports/owner-summary?week=2026-10-24')).status,403);
   response=await fetch(base+'/api/reports/daily.pdf?from=2026-10-01&to=2026-10-24&divisi=Padi',{headers:{cookie}});assert.equal(response.status,403);
   response=await fetch(base+'/api/reports/daily.pdf?from=2026-10-01&to=2026-10-24&divisi=Pisang',{headers:{cookie}});assert.equal(response.status,200);
+  assert.equal((await fetch(base+excelRange+'&divisi=Padi',{headers:{cookie}})).status,403);
+  assert.equal((await fetch(base+excelRange+'&divisi=Pisang',{headers:{cookie}})).status,200);
   r=await request('/api/overview');assert.equal(r.status,200,'foremen can read the same aggregate summary as public visitors');
   r=await request('/api/daily/transfer','POST',{reports:[transferReport]});assert.equal(r.status,403);
   r=await request('/api/reports/share?from=2026-10-24&to=2026-10-24&divisi=Pisang');assert.equal(r.status,200);assert.ok(r.body.text.includes('Pemupukan test'));assert.ok(!r.body.text.includes('/ Padi /'));
